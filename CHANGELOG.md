@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.7.0](https://github.com/tkightly/shared-workflows/compare/v1.6.0...v1.7.0) (2026-11-29)
+
+
+### Features
+
+* add a kustomize-check reusable workflow ([0f94ee4](https://github.com/tkightly/shared-workflows/commit/0f94ee45bc2adbb052d04eb7051506fe2b05eefc))
+* add a kustomize-check reusable workflow ([7d91acb](https://github.com/tkightly/shared-workflows/commit/7d91acb80b169fde7db69c22405e7c12af3f5e42))
+
 ## [1.6.0](https://github.com/tkightly/shared-workflows/compare/v1.5.0...v1.6.0) (2026-11-29)
 
 
