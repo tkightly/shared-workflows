@@ -313,6 +313,53 @@ Renovate shouldn't also update these tags. The shared preset doesn't enable
 its `kustomize` manager today; if that changes, disable it for
 `ghcr.io/tkightly/**`.
 
+## kustomize-check
+
+Checks the Kubernetes manifests under `deploy/` (the `path` input), so a
+Renovate image bump or a typo there fails CI instead of reaching Argo CD.
+Renovate puts an image's compose and `deploy/` bumps in one PR, and without
+this the only check on it was `compose-config`, which doesn't look at
+`deploy/`.
+
+- Renders every kustomization (the bases and the overlays) with
+  `--load-restrictor LoadRestrictionsNone`, as Argo CD does.
+- SOPS-encrypted secrets can't be decrypted in CI, so it renders a copy with
+  each kustomization's `generators` (KSOPS) removed.
+- Validates the output with kubeconform (`-strict`). It takes CRD schemas
+  (Traefik, cert-manager) from the datreeio catalogue, and reports kinds with
+  no schema anywhere rather than failing them. `kubernetes-version` defaults to
+  `master`, the newest published schemas.
+- Checks that every tagged image exists, with `docker buildx imagetools
+  inspect`. It logs in to GHCR with `GITHUB_TOKEN` for our private images,
+  so the caller grants `packages: read`. Untagged images in a base, which an
+  overlay tags, are skipped.
+
+It doesn't start anything, so it won't catch an image that exists but
+doesn't work.
+
+```yaml
+name: Kustomize
+
+on:
+  pull_request:
+    paths: &paths
+      - deploy/**
+      - .github/workflows/kustomize.yml
+  push:
+    branches: [main]
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  kustomize:
+    uses: tkightly/shared-workflows/.github/workflows/kustomize-check.yml@v1.7.0
+    permissions:
+      contents: read
+      packages: read
+```
+
 ## release-please
 
 Automates semver releases from [Conventional Commits](https://www.conventionalcommits.org/).
