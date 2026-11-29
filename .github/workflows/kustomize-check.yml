@@ -1,0 +1,143 @@
+# Reusable workflow: check a repo's Kubernetes manifests under deploy/.
+# Renders every kustomization, validates the result with kubeconform, and
+# checks that every image it references exists in its registry, so a
+# Renovate image bump (or a typo) in deploy/ fails CI instead of reaching
+# Argo CD.
+#
+# Call it from another repo, on changes to deploy/:
+#
+#   on:
+#     pull_request:
+#       paths: &paths
+#         - deploy/**
+#         - .github/workflows/kustomize.yml
+#     push:
+#       branches: [main]
+#       paths: *paths
+#
+#   jobs:
+#     kustomize:
+#       uses: tkightly/shared-workflows/.github/workflows/kustomize-check.yml@v1.7.0
+#       permissions:
+#         contents: read
+#         packages: read
+name: Kustomize check
+
+on:
+  workflow_call:
+    inputs:
+      path:
+        description: Directory holding the kustomizations, relative to the repo root.
+        type: string
+        default: deploy
+      kubernetes-version:
+        description: >-
+          Kubernetes version for kubeconform's schemas, e.g. 1.33.0. "master"
+          is the newest schema set, for clusters newer than the published ones.
+        type: string
+        default: master
+
+permissions:
+  contents: read
+
+env:
+  KUSTOMIZE_VERSION: 5.7.1
+  KUBECONFORM_VERSION: 0.7.0
+
+jobs:
+  check:
+    name: Kustomize check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # Our own images on GHCR are private.
+      packages: read
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install kustomize and kubeconform
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/bin"
+          curl -fsSL "https://github.com/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv${KUSTOMIZE_VERSION}/kustomize_v${KUSTOMIZE_VERSION}_linux_amd64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/bin" kustomize
+          curl -fsSL "https://github.com/yannh/kubeconform/releases/download/v${KUBECONFORM_VERSION}/kubeconform-linux-amd64.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP/bin" kubeconform
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+
+      - name: Log in to GHCR
+        env:
+          TOKEN: ${{ github.token }}
+          ACTOR: ${{ github.actor }}
+        run: echo "$TOKEN" | docker login ghcr.io -u "$ACTOR" --password-stdin
+
+      - name: Render, validate and check images
+        env:
+          ROOT: ${{ inputs.path }}
+          K8S_VERSION: ${{ inputs.kubernetes-version }}
+        run: |
+          set -uo pipefail
+          if [ ! -d "$ROOT" ]; then
+            echo "No $ROOT directory, nothing to check."
+            exit 0
+          fi
+
+          # Every directory with a kustomization. Overlays are what Argo CD
+          # deploys; a base on its own is checked too, so a bad base fails
+          # even before an overlay uses it.
+          mapfile -t dirs < <(find "$ROOT" -name kustomization.yaml -o -name kustomization.yml -o -name Kustomization \
+            | xargs -r -n1 dirname | sort -u)
+          if [ ${#dirs[@]} -eq 0 ]; then
+            echo "No kustomizations under $ROOT."
+            exit 0
+          fi
+
+          # Secrets are SOPS-encrypted and decrypted by KSOPS in Argo CD,
+          # which CI can't do without the age key. Render a copy of the repo
+          # with every kustomization's generators removed instead.
+          work="$RUNNER_TEMP/render"
+          rm -rf "$work"; mkdir -p "$work"
+          # The whole repo, as a kustomization may use files outside $ROOT.
+          git ls-files -z | xargs -0 cp --parents -t "$work/"
+          find "$work" \( -name kustomization.yaml -o -name kustomization.yml -o -name Kustomization \) \
+            -exec yq -i 'del(.generators)' {} \;
+
+          failed=0
+          images="$RUNNER_TEMP/images.txt"
+          : > "$images"
+          for d in "${dirs[@]}"; do
+            out="$RUNNER_TEMP/rendered-$(echo "$d" | tr '/' '_').yaml"
+            # As Argo CD builds (taucetifive-gitops platform/argocd values:
+            # kustomize.buildOptions), minus the KSOPS plugin flags.
+            if ! kustomize build --load-restrictor LoadRestrictionsNone "$work/$d" > "$out" 2> "$out.err"; then
+              echo "FAIL  render $d"; sed 's/^/      /' "$out.err"; failed=1; continue
+            fi
+            # CRDs (Traefik, cert-manager) come from the datreeio catalogue;
+            # kinds with no schema anywhere are reported, not failed.
+            if kubeconform -strict -summary -output text \
+                 -kubernetes-version "$K8S_VERSION" \
+                 -schema-location default \
+                 -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' \
+                 -ignore-missing-schemas "$out" > "$out.kc" 2>&1; then
+              echo "ok    $d ($(tail -1 "$out.kc"))"
+            else
+              echo "FAIL  validate $d"; sed 's/^/      /' "$out.kc"; failed=1
+            fi
+            # A base leaves its own images untagged (the overlay sets the
+            # tag), so only images that carry a tag or digest are checked.
+            yq -N '.. | select(tag == "!!map" and has("image")) | .image' "$out" 2>/dev/null \
+              | grep -E ':[^/]+$|@sha256:' >> "$images" || true
+          done
+
+          for img in $(sort -u "$images"); do
+            if docker buildx imagetools inspect "$img" > /dev/null 2>&1; then
+              echo "ok    image $img"
+            else
+              echo "FAIL  image $img doesn't exist (or can't be read)"
+              docker buildx imagetools inspect "$img" 2>&1 | tail -2 | sed 's/^/      /'
+              failed=1
+            fi
+          done
+
+          exit $failed
