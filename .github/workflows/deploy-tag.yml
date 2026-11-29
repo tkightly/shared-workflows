@@ -1,0 +1,194 @@
+# Reusable workflow: after a release's images are pushed, point a kustomize
+# overlay at them (images[].newTag), through a PR that it merges itself. Argo
+# CD then rolls the new images out. For repos whose default branch only
+# accepts PRs.
+#
+# Call it from another repo's release workflow, after the image job:
+#
+#   jobs:
+#     release:
+#       uses: tkightly/shared-workflows/.github/workflows/release-please.yml@v1.6.0
+#       ...
+#     image:
+#       needs: release
+#       if: needs.release.outputs.release_created == 'true'
+#       uses: tkightly/shared-workflows/.github/workflows/docker-image.yml@v1.6.0
+#       ...
+#     deploy:
+#       needs: [release, image]
+#       uses: tkightly/shared-workflows/.github/workflows/deploy-tag.yml@v1.6.0
+#       permissions:
+#         contents: write
+#         pull-requests: write
+#       with:
+#         tag: ${{ needs.release.outputs.version }}
+name: Deploy tag
+
+on:
+  workflow_call:
+    inputs:
+      images:
+        description: >-
+          The images[].name entries to update, one per line; all get the same
+          tag, in one PR. Defaults to ghcr.io/<owner>/<repo>, lowercase.
+        type: string
+        default: ""
+      tag:
+        description: >-
+          Tag to deploy, e.g. release-please's version output (1.2.3).
+          Defaults to sha-<7-char commit>, which docker-image publishes for
+          every build.
+        type: string
+        default: ""
+      kustomization:
+        description: The kustomization.yaml to edit, relative to the repo root.
+        type: string
+        default: deploy/overlays/int/kustomization.yaml
+      merge:
+        description: Merge the PR straight away. false leaves it open for a person to merge.
+        type: boolean
+        default: true
+    outputs:
+      pr:
+        description: URL of the PR, empty if the overlay already had this tag.
+        value: ${{ jobs.bump.outputs.pr }}
+
+permissions:
+  contents: read
+
+jobs:
+  bump:
+    name: Deploy tag
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Only the default branch deploys. PRs and other branches skip this job.
+    if: >-
+      github.event_name != 'pull_request' &&
+      github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    # One bump at a time per overlay, in order, so an older build never lands
+    # after a newer one.
+    concurrency:
+      group: deploy-tag-${{ github.repository }}-${{ inputs.kustomization }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      pr: ${{ steps.pr.outputs.url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      KUSTOMIZATION: ${{ inputs.kustomization }}
+    steps:
+      # The branch tip, not the commit that was built: other merges may have
+      # landed since, and the PR has to apply on top of them.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Work out images and tag
+        id: what
+        env:
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.event.repository.name }}
+          IMAGES_INPUT: ${{ inputs.images }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          images="$(printf '%s\n' "$IMAGES_INPUT" | sed 's/^[[:space:]]*//; s/[[:space:]]*$//' | sed '/^$/d')"
+          images="${images:-ghcr.io/${OWNER,,}/${REPO,,}}"
+          tag="${TAG_INPUT:-sha-${GITHUB_SHA::7}}"
+          {
+            echo "images<<EOF"
+            echo "$images"
+            echo "EOF"
+            echo "tag=$tag"
+          } >> "$GITHUB_OUTPUT"
+          echo "Deploying tag $tag via $KUSTOMIZATION for:"
+          echo "$images"
+
+      - name: Update newTag
+        id: edit
+        env:
+          IMAGES: ${{ steps.what.outputs.images }}
+          TAG: ${{ steps.what.outputs.tag }}
+        run: |
+          if [ ! -f "$KUSTOMIZATION" ]; then
+            echo "::error::$KUSTOMIZATION not found"
+            exit 1
+          fi
+          # yq (preinstalled on the runner) keeps the file's comments, which
+          # kustomize edit set image would drop.
+          match='.images[]? | select(.name == strenv(IMAGE))'
+          # Check every image first, so a typo changes nothing.
+          while IFS= read -r IMAGE; do
+            export IMAGE
+            if [ "$(yq "[$match] | length" "$KUSTOMIZATION")" != 1 ]; then
+              echo "::error file=$KUSTOMIZATION::needs exactly one images: entry with name: $IMAGE"
+              exit 1
+            fi
+          done <<< "$IMAGES"
+          changes=""
+          while IFS= read -r IMAGE; do
+            export IMAGE
+            current="$(yq "$match | .newTag // \"\"" "$KUSTOMIZATION")"
+            if [ "$current" != "$TAG" ]; then
+              yq -i "($match).newTag = strenv(TAG)" "$KUSTOMIZATION"
+              changes+="- \`$IMAGE\`: \`${current:-(none)}\` → \`$TAG\`"$'\n'
+            fi
+          done <<< "$IMAGES"
+          if [ -z "$changes" ]; then
+            echo "Already at $TAG, nothing to do."
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          {
+            echo "changed=true"
+            echo "changes<<EOF"
+            printf '%s' "$changes"
+            echo "EOF"
+          } >> "$GITHUB_OUTPUT"
+          git diff
+
+      - name: Open PR
+        id: pr
+        if: steps.edit.outputs.changed == 'true'
+        env:
+          IMAGES: ${{ steps.what.outputs.images }}
+          TAG: ${{ steps.what.outputs.tag }}
+          CHANGES: ${{ steps.edit.outputs.changes }}
+          BASE: ${{ github.event.repository.default_branch }}
+          REPO: ${{ github.event.repository.name }}
+          SERVER: ${{ github.server_url }}
+          REPOSITORY: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          # One image: name it. Several: name the repo.
+          if [ "$(printf '%s\n' "$IMAGES" | wc -l)" -eq 1 ]; then
+            name="${IMAGES##*/}"
+          else
+            name="$REPO"
+          fi
+          overlay="$(basename "$(dirname "$KUSTOMIZATION")")"
+          branch="deploy-tag/$overlay-$TAG"
+          title="chore(deploy): $name $TAG"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "$title" -m "Built from $GITHUB_SHA."
+          git push --force origin "$branch"
+          # Pushes and PRs made with GITHUB_TOKEN don't start workflows, so
+          # this doesn't rebuild or release again.
+          url="$(gh pr create --base "$BASE" --head "$branch" --title "$title" --body "$(cat <<EOF
+          Deploys \`$TAG\` through \`$KUSTOMIZATION\`, built from $GITHUB_SHA:
+
+          $CHANGES
+          Opened by the [Deploy tag]($SERVER/$REPOSITORY/actions/runs/$RUN_ID) workflow. Argo CD rolls it out once it's merged.
+          EOF
+          )")"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Opened $url"
+
+      - name: Merge PR
+        if: steps.edit.outputs.changed == 'true' && inputs.merge
+        env:
+          URL: ${{ steps.pr.outputs.url }}
+        run: gh pr merge "$URL" --squash --delete-branch

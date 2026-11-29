@@ -220,6 +220,99 @@ Then in the server's Compose file, replace `build:` with
 classic token with only `read:packages`, as a `ghcr.io` registry in Arcane or
 via `docker login ghcr.io`.
 
+## deploy-tag
+
+Deploys a release: after its images are pushed, sets `newTag` on the matching
+`images:` entries in a kustomize overlay, in a PR that it merges itself (the
+default branch only takes PRs). Argo CD then rolls it out. Only runs on the
+default branch.
+
+- All the images in `images` get the same tag in one PR, so a multi-image app
+  never runs a mix of old and new.
+- The PR applies to the branch tip, not the built commit, and bumps run one
+  at a time per overlay, so an older release never replaces a newer one.
+- The edit is done with `yq`, which keeps the file's comments. Each image
+  needs exactly one `images:` entry with that `name`, or the job fails
+  without changing anything. Images already at the tag are left alone.
+- Branch, commit and PR are made with the workflow's `GITHUB_TOKEN`, so they
+  don't start any workflows: no rebuild or second release, and no CI on the
+  bump PR.
+
+The repo needs **Settings → Actions → General → Allow GitHub Actions to create
+and approve pull requests** turned on (release-please needs it too), and the
+calling job needs `contents: write` and `pull-requests: write`.
+
+| Input | Default | |
+|---|---|---|
+| `images` | `ghcr.io/<owner>/<repo>` | The `images[].name` entries to update, one per line |
+| `tag` | `sha-<commit>` | Usually release-please's `version` output, e.g. `1.2.3` |
+| `kustomization` | `deploy/overlays/int/kustomization.yaml` | From the repo root |
+| `merge` | `true` | `false` leaves the PR open for a person to merge |
+
+Outputs `pr`, the PR's URL (empty if the overlay already had the tag).
+
+The overlay lists each image as written in the base, which leaves it untagged:
+
+```yaml
+# deploy/overlays/int/kustomization.yaml
+images:
+  - name: ghcr.io/tkightly/my-app   # set by deploy-tag on each release
+    newTag: 1.2.3
+```
+
+Only releases deploy: build and deploy in the release workflow, after
+release-please (see below). Ordinary merges to main still build `latest` and
+`sha-<commit>`, but nothing deploys those.
+
+```yaml
+jobs:
+  release:
+    uses: tkightly/shared-workflows/.github/workflows/release-please.yml@v1.6.0
+    permissions:
+      contents: write
+      pull-requests: write
+
+  image:
+    needs: release
+    if: needs.release.outputs.release_created == 'true'
+    uses: tkightly/shared-workflows/.github/workflows/docker-image.yml@v1.6.0
+    permissions:
+      contents: read
+      packages: write
+    with:
+      version: ${{ needs.release.outputs.tag_name }}
+
+  deploy:
+    needs: [release, image]
+    uses: tkightly/shared-workflows/.github/workflows/deploy-tag.yml@v1.6.0
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      tag: ${{ needs.release.outputs.version }}
+```
+
+For several images, build them with a matrix and list them all in one
+`deploy`, which waits for the whole matrix:
+
+```yaml
+  deploy:
+    needs: [release, image]
+    uses: tkightly/shared-workflows/.github/workflows/deploy-tag.yml@v1.6.0
+    permissions:
+      contents: write
+      pull-requests: write
+    with:
+      tag: ${{ needs.release.outputs.version }}
+      images: |
+        ghcr.io/tkightly/movie-tracker-api
+        ghcr.io/tkightly/movie-tracker-web
+```
+
+Renovate shouldn't also update these tags. The shared preset doesn't enable
+its `kustomize` manager today; if that changes, disable it for
+`ghcr.io/tkightly/**`.
+
 ## release-please
 
 Automates semver releases from [Conventional Commits](https://www.conventionalcommits.org/).
