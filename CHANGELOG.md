@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.6.0](https://github.com/tkightly/shared-workflows/compare/v1.5.0...v1.6.0) (2026-11-29)
+
+
+### Features
+
+* deploy-tag workflow (release images → kustomize newTag, via auto-merged PR) ([01e2bf2](https://github.com/tkightly/shared-workflows/commit/01e2bf2a94d0013eab151e5af752f16ed72b67a7))
+* deploy-tag workflow to roll a new image tag out through the kustomize overlay ([9d52425](https://github.com/tkightly/shared-workflows/commit/9d524250025656e9eefa5ba3246230515022e1fd))
+* **deploy-tag:** several images in one PR; document the release pattern ([e177a4f](https://github.com/tkightly/shared-workflows/commit/e177a4f4c655a6e3400d2cbd883b5feac4b73bc0))
+
 ## [1.5.0](https://github.com/tkightly/shared-workflows/compare/v1.4.0...v1.5.0) (2026-11-22)
 
 
