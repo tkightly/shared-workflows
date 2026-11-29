@@ -220,6 +220,62 @@ Then in the server's Compose file, replace `build:` with
 classic token with only `read:packages`, as a `ghcr.io` registry in Arcane or
 via `docker login ghcr.io`.
 
+## deploy-tag
+
+After an image is pushed, points a kustomize overlay at it and lets Argo CD
+roll it out. It sets `newTag` on the overlay's `images:` entry for the image,
+in a PR that it merges itself, because the default branch only takes PRs.
+Only runs on the default branch.
+
+- The tag defaults to `sha-<7-char commit>`, which `docker-image` publishes
+  for every build.
+- The PR applies to the branch tip, not the built commit, and bumps run one
+  at a time per overlay, so an older build never replaces a newer one.
+- The edit is done with `yq`, which keeps the file's comments. The overlay
+  needs exactly one `images:` entry with that `name`, or the job fails.
+- Branch, commit and PR are made with the workflow's `GITHUB_TOKEN`, so they
+  don't start any workflows: no rebuild, and no CI on the bump PR.
+
+The repo needs **Settings → Actions → General → Allow GitHub Actions to create
+and approve pull requests** turned on, and the calling job needs
+`contents: write` and `pull-requests: write`.
+
+| Input | Default | |
+|---|---|---|
+| `image` | `ghcr.io/<owner>/<repo>` | The `images[].name` to update |
+| `tag` | `sha-<commit>` | |
+| `kustomization` | `deploy/overlays/int/kustomization.yaml` | From the repo root |
+| `merge` | `true` | `false` leaves the PR open for a person to merge |
+
+Outputs `pr`, the PR's URL (empty if the overlay already had the tag).
+
+```yaml
+# deploy/overlays/int/kustomization.yaml
+images:
+  - name: ghcr.io/tkightly/my-app   # the image as written in the base
+    newTag: sha-1234567             # set by CI
+```
+
+```yaml
+jobs:
+  image:
+    uses: tkightly/shared-workflows/.github/workflows/docker-image.yml@v1.6.0
+    permissions:
+      contents: read
+      packages: write
+
+  deploy:
+    needs: image
+    if: github.event_name == 'push'
+    uses: tkightly/shared-workflows/.github/workflows/deploy-tag.yml@v1.6.0
+    permissions:
+      contents: write
+      pull-requests: write
+```
+
+For a repo with several images, give each its own `deploy` call (or a
+matrix) with `image:` set, after all of them are built.
+
 ## release-please
 
 Automates semver releases from [Conventional Commits](https://www.conventionalcommits.org/).
