@@ -107,6 +107,13 @@ jobs:
           images="$RUNNER_TEMP/images.txt"
           : > "$images"
           for d in "${dirs[@]}"; do
+            # A kustomization that only holds generators (e.g. nothing but
+            # SOPS secrets) is empty once they're removed, and kustomize
+            # refuses to build an empty one, so there's nothing to check.
+            kfile=$(ls "$work/$d"/kustomization.yaml "$work/$d"/kustomization.yml "$work/$d"/Kustomization 2>/dev/null | head -1)
+            if [ "$(yq 'del(.apiVersion, .kind) | length' "$kfile")" = "0" ]; then
+              echo "skip  $d (only generators)"; continue
+            fi
             out="$RUNNER_TEMP/rendered-$(echo "$d" | tr '/' '_').yaml"
             # As Argo CD builds (taucetifive-gitops platform/argocd values:
             # kustomize.buildOptions), minus the KSOPS plugin flags.
