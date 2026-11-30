@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.7.1](https://github.com/tkightly/shared-workflows/compare/v1.7.0...v1.7.1) (2026-11-30)
+
+
+### Bug Fixes
+
+* **kustomize-check:** find the kustomization file without ls ([599f254](https://github.com/tkightly/shared-workflows/commit/599f2547b3a06514c665d92afe652196bb1c0054))
+* **kustomize-check:** only take string image fields ([f14a65c](https://github.com/tkightly/shared-workflows/commit/f14a65cabebf071ab021b27d18b270c374790c67))
+* **kustomize-check:** skip kustomizations that only hold generators ([033202f](https://github.com/tkightly/shared-workflows/commit/033202f5dbe26fca2b2d155c686e80a5bca2c11e))
+* **kustomize-check:** skip kustomizations that only hold generators ([76d25dc](https://github.com/tkightly/shared-workflows/commit/76d25dcb92a5ec1a42075a836f9a61a7557d3866))
+
 ## [1.7.0](https://github.com/tkightly/shared-workflows/compare/v1.6.0...v1.7.0) (2026-11-29)
 
 
