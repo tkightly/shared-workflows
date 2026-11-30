@@ -135,7 +135,7 @@ jobs:
             fi
             # A base leaves its own images untagged (the overlay sets the
             # tag), so only images that carry a tag or digest are checked.
-            yq -N '.. | select(tag == "!!map" and has("image")) | .image' "$out" 2>/dev/null \
+            yq -N '.. | select(tag == "!!map" and has("image")) | .image | select(tag == "!!str")' "$out" 2>/dev/null \
               | grep -E ':[^/]+$|@sha256:' >> "$images" || true
           done
 
