@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.9.0](https://github.com/tkightly/shared-workflows/compare/v1.8.0...v1.9.0) (2026-12-02)
+
+
+### Features
+
+* **docker-image:** warn on Trivy findings instead of failing ([f6fdbfc](https://github.com/tkightly/shared-workflows/commit/f6fdbfcf0255f5bfb3c963932c1d409d524c859a))
+* **docker-image:** warn on Trivy findings instead of failing ([33f5ee3](https://github.com/tkightly/shared-workflows/commit/33f5ee36e19ee3edde14729db853ae96cbdffaab))
+
 ## [1.8.0](https://github.com/tkightly/shared-workflows/compare/v1.7.1...v1.8.0) (2026-12-02)
 
 
