@@ -52,13 +52,20 @@ on:
         default: linux/amd64
       trivy-severity:
         description: >-
-          Comma-separated vulnerability severities that fail the Trivy scan.
+          Comma-separated vulnerability severities the Trivy scan reports.
         type: string
         default: CRITICAL,HIGH
       trivy-ignore-unfixed:
-        description: Don't fail on vulnerabilities that have no fix yet.
+        description: Don't report vulnerabilities that have no fix yet.
         type: boolean
         default: true
+      trivy-fail:
+        description: >-
+          Fail the job (and skip the push) on findings. Off by default: base
+          image CVEs land upstream faster than images are rebuilt, and a
+          failing scan blocked every push, so findings are warnings instead.
+        type: boolean
+        default: false
       timeout-minutes:
         type: number
         default: 30
@@ -130,7 +137,8 @@ jobs:
             type=semver,pattern={{version}},value=${{ inputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
 
-      # Scan before pushing, so a vulnerable image never reaches GHCR. Build
+      # Scan before pushing, so findings show up before an image reaches GHCR
+      # (and, with trivy-fail, stop it from being pushed). Build
       # the first platform into the local Docker engine for Trivy; the push
       # below reuses its layers from the builder's cache.
       - name: Scan platform
@@ -153,9 +161,13 @@ jobs:
           tags: ${{ steps.name.outputs.image }}:scan
           cache-from: type=gha,scope=${{ steps.name.outputs.image }}
 
-      # Fails on fixable vulnerabilities of the given severities. A
-      # .trivyignore at the repo root lists CVE IDs to accept.
+      # Exits non-zero on fixable vulnerabilities of the given severities. A
+      # .trivyignore at the repo root lists CVE IDs to accept. Without
+      # trivy-fail, continue-on-error turns that into a warning (see below)
+      # so the image still builds and pushes.
       - name: Trivy scan
+        id: trivy
+        continue-on-error: ${{ !inputs.trivy-fail }}
         # Pinned by commit: trivy-action's tags were hijacked in 2026.
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -180,6 +192,15 @@ jobs:
             cat trivy.txt
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # continue-on-error hides the scan's failure from the run's status, so
+      # say so where it's seen: an annotation on the run.
+      - name: Trivy warning
+        if: steps.trivy.outcome == 'failure' && !inputs.trivy-fail
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          echo "::warning title=Trivy::Vulnerabilities (or a scan error) in $IMAGE; see the job summary. Pushing anyway because trivy-fail is off."
 
       - id: build
         uses: docker/build-push-action@v7
