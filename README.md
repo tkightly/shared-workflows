@@ -159,10 +159,11 @@ image, to check it still does. Pushes publish it, tagged:
 - `1.2.3` and `1.2` from `v1.2.3` git tags, or from the `version` input
 
 Before anything is pushed, the image is built for the first of `platforms`
-and scanned with [Trivy](https://trivy.dev). The job fails, and nothing is
-pushed, if it finds a vulnerability of a `trivy-severity` level that has a
-fix (all of them, with `trivy-ignore-unfixed: false`). PRs are scanned too.
-The findings are in the job's log and summary. To accept one, list its CVE ID
+and scanned with [Trivy](https://trivy.dev) for vulnerabilities of a
+`trivy-severity` level that have a fix (all of them, with
+`trivy-ignore-unfixed: false`). PRs are scanned too. Findings are a warning
+on the run, with details in the job's log and summary, and the image is
+still pushed; set `trivy-fail: true` to fail the job and push nothing instead. To accept one, list its CVE ID
 in a `.trivyignore` at the repo root, with a comment saying why.
 
 Layers are cached in the GitHub Actions cache, one scope per image. The image
@@ -180,8 +181,9 @@ The calling job needs `packages: write`.
 | `build-args` | `""` | One `KEY=value` per line |
 | `version` | `""` | Semver version to tag `1.2.3` and `1.2`, e.g. release-please's `tag_name`. Empty: only on `v*` tag runs |
 | `platforms` | `linux/amd64` | Anything else sets up QEMU, which is much slower |
-| `trivy-severity` | `CRITICAL,HIGH` | Severities that fail the scan |
-| `trivy-ignore-unfixed` | `true` | Don't fail on vulnerabilities with no fix yet |
+| `trivy-severity` | `CRITICAL,HIGH` | Severities the scan reports |
+| `trivy-ignore-unfixed` | `true` | Don't report vulnerabilities with no fix yet |
+| `trivy-fail` | `false` | Fail the job and skip the push on findings, instead of warning |
 | `timeout-minutes` | `30` | |
 
 Outputs `image` (without a tag) and `digest`.
