@@ -158,6 +158,13 @@ image, to check it still does. Pushes publish it, tagged:
 - `<branch>` from other branches
 - `1.2.3` and `1.2` from `v1.2.3` git tags, or from the `version` input
 
+Before anything is pushed, the image is built for the first of `platforms`
+and scanned with [Trivy](https://trivy.dev). The job fails, and nothing is
+pushed, if it finds a vulnerability of a `trivy-severity` level that has a
+fix (all of them, with `trivy-ignore-unfixed: false`). PRs are scanned too.
+The findings are in the job's log and summary. To accept one, list its CVE ID
+in a `.trivyignore` at the repo root, with a comment saying why.
+
 Layers are cached in the GitHub Actions cache, one scope per image. The image
 is labelled with its source repo, so GHCR links the package to the repo and
 it takes the repo's visibility: images from private repos are private.
@@ -173,6 +180,8 @@ The calling job needs `packages: write`.
 | `build-args` | `""` | One `KEY=value` per line |
 | `version` | `""` | Semver version to tag `1.2.3` and `1.2`, e.g. release-please's `tag_name`. Empty: only on `v*` tag runs |
 | `platforms` | `linux/amd64` | Anything else sets up QEMU, which is much slower |
+| `trivy-severity` | `CRITICAL,HIGH` | Severities that fail the scan |
+| `trivy-ignore-unfixed` | `true` | Don't fail on vulnerabilities with no fix yet |
 | `timeout-minutes` | `30` | |
 
 Outputs `image` (without a tag) and `digest`.

@@ -50,6 +50,15 @@ on:
         description: Comma-separated platforms, e.g. linux/amd64,linux/arm64.
         type: string
         default: linux/amd64
+      trivy-severity:
+        description: >-
+          Comma-separated vulnerability severities that fail the Trivy scan.
+        type: string
+        default: CRITICAL,HIGH
+      trivy-ignore-unfixed:
+        description: Don't fail on vulnerabilities that have no fix yet.
+        type: boolean
+        default: true
       timeout-minutes:
         type: number
         default: 30
@@ -120,6 +129,57 @@ jobs:
             type=ref,event=pr
             type=semver,pattern={{version}},value=${{ inputs.version }}
             type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
+
+      # Scan before pushing, so a vulnerable image never reaches GHCR. Build
+      # the first platform into the local Docker engine for Trivy; the push
+      # below reuses its layers from the builder's cache.
+      - name: Scan platform
+        id: scan-platform
+        env:
+          PLATFORMS: ${{ inputs.platforms }}
+        run: |
+          platform="${PLATFORMS%%,*}"
+          echo "platform=${platform// /}" >> "$GITHUB_OUTPUT"
+
+      - name: Build for scan
+        uses: docker/build-push-action@v7
+        with:
+          context: ${{ inputs.context }}
+          file: ${{ inputs.dockerfile }}
+          target: ${{ inputs.target }}
+          build-args: ${{ inputs.build-args }}
+          platforms: ${{ steps.scan-platform.outputs.platform }}
+          load: true
+          tags: ${{ steps.name.outputs.image }}:scan
+          cache-from: type=gha,scope=${{ steps.name.outputs.image }}
+
+      # Fails on fixable vulnerabilities of the given severities. A
+      # .trivyignore at the repo root lists CVE IDs to accept.
+      - name: Trivy scan
+        # Pinned by commit: trivy-action's tags were hijacked in 2026.
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ${{ steps.name.outputs.image }}:scan
+          scanners: vuln
+          severity: ${{ inputs.trivy-severity }}
+          ignore-unfixed: ${{ inputs.trivy-ignore-unfixed }}
+          exit-code: "1"
+          format: table
+          output: trivy.txt
+
+      - name: Trivy report
+        if: always() && hashFiles('trivy.txt') != ''
+        env:
+          IMAGE: ${{ steps.name.outputs.image }}
+        run: |
+          cat trivy.txt
+          {
+            echo "### Trivy: $IMAGE"
+            echo
+            echo '```'
+            cat trivy.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - id: build
         uses: docker/build-push-action@v7
