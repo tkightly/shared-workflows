@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.8.0](https://github.com/tkightly/shared-workflows/compare/v1.7.1...v1.8.0) (2026-12-02)
+
+
+### Features
+
+* **docker-image:** scan the image with Trivy before pushing ([70132c0](https://github.com/tkightly/shared-workflows/commit/70132c0ee8d5fb44868e6e536752055f602a791e))
+
 ## [1.7.1](https://github.com/tkightly/shared-workflows/compare/v1.7.0...v1.7.1) (2026-11-30)
 
 
