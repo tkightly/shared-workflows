@@ -233,6 +233,10 @@ via `docker login ghcr.io`.
 
 ## deploy-tag
 
+For an app whose Argo CD Application tracks the repo's default branch. An app
+that tracks release tags (`targetRevision: "*"`) bumps `newTag` in the release
+PR instead: see [Deploying release tags](#deploying-release-tags).
+
 Deploys a release: after its images are pushed, sets `newTag` on the matching
 `images:` entries in a kustomize overlay, in a PR that it merges itself (the
 default branch only takes PRs). Argo CD then rolls it out. Only runs on the
@@ -348,6 +352,22 @@ this the only check on it was `compose-config`, which doesn't look at
 It doesn't start anything, so it won't catch an image that exists but
 doesn't work.
 
+| Input | Default | |
+|---|---|---|
+| `path` | `deploy` | |
+| `kubernetes-version` | `master` | |
+| `image-wait-minutes` | `0` | Wait up to this long (at most 30) for a missing image before failing |
+
+A repo that bumps `newTag` in its release PR (see
+[Deploying release tags](#deploying-release-tags)) pushes a commit to main
+that names images its release workflow is still building. Give push runs
+time for them, so main doesn't go red on every release:
+
+```yaml
+    with:
+      image-wait-minutes: ${{ github.event_name == 'push' && 30 || 0 }}
+```
+
 ```yaml
 name: Kustomize
 
@@ -448,6 +468,97 @@ jobs:
     with:
       version: ${{ needs.release.outputs.tag_name }}
 ```
+
+## pending-release
+
+Tells whether a release is waiting to be published: the release-please
+manifest names a version that has no tag yet. That is the case on the push
+that merges a release PR, until release-please tags it. A release workflow
+uses it to build the version's images before the tag exists.
+
+| Input | Default | |
+|---|---|---|
+| `manifest-file` | `.release-please-manifest.json` | |
+| `package` | `.` | The manifest's key |
+| `tag-prefix` | `v` | |
+
+Outputs `pending` (`"true"` or `"false"`), `version` (`1.2.3`) and `tag_name`
+(`v1.2.3`). It's never pending off the default branch, or at `0.0.0` (a
+manifest before the first release).
+
+## Deploying release tags
+
+An Argo CD Application can track a repo's latest release instead of its
+default branch, with a semver range as its `targetRevision`:
+
+```yaml
+    targetRevision: "*"   # the highest vX.Y.Z tag; pre-releases are left out
+```
+
+Then the tag has to hold the manifests for its own release, images included,
+and those images have to exist before the tag does. With `deploy-tag` the
+`newTag` bump lands after the tag, so the tag would deploy the release before
+it. Instead:
+
+1. release-please bumps `newTag` in the release PR, as an
+   [extra file](https://github.com/googleapis/release-please/blob/main/docs/customizing.md#updating-arbitrary-files)
+   with the generic updater. Mark each line it should change:
+
+   ```yaml
+   # deploy/overlays/int/kustomization.yaml
+   images:
+     - name: ghcr.io/tkightly/my-app
+       newTag: 1.2.3 # x-release-please-version
+   ```
+
+   ```jsonc
+   // release-please-config.json
+   {
+     "packages": {
+       ".": {
+         "release-type": "simple",
+         "extra-files": [
+           { "type": "generic", "path": "deploy/overlays/int/kustomization.yaml" }
+         ]
+       }
+     }
+   }
+   ```
+
+2. The release workflow builds the images when a release is pending, and only
+   then lets release-please tag it. If a build fails, nothing is tagged, and
+   the next push to main tries again.
+
+   ```yaml
+   jobs:
+     pending:
+       uses: tkightly/shared-workflows/.github/workflows/pending-release.yml@v1.10.0
+
+     image:
+       needs: pending
+       if: needs.pending.outputs.pending == 'true'
+       uses: tkightly/shared-workflows/.github/workflows/docker-image.yml@v1.10.0
+       permissions:
+         contents: read
+         packages: write
+       with:
+         version: ${{ needs.pending.outputs.tag_name }}
+
+     # After the images on a release, straight away otherwise (image skipped).
+     release:
+       needs: [pending, image]
+       if: ${{ !cancelled() && needs.pending.result == 'success' && needs.image.result != 'failure' }}
+       uses: tkightly/shared-workflows/.github/workflows/release-please.yml@v1.10.0
+       permissions:
+         contents: write
+         pull-requests: write
+   ```
+
+3. `kustomize-check` waits for the images on pushes to main
+   (`image-wait-minutes`, above).
+
+Main names the new images from the moment the release PR is merged, a few
+minutes before they exist, so nothing should deploy from main itself.
 
 ## Versions
 

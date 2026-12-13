@@ -36,6 +36,13 @@ on:
           is the newest schema set, for clusters newer than the published ones.
         type: string
         default: master
+      image-wait-minutes:
+        description: >-
+          How long to wait for a missing image to appear before failing, at
+          most 30. For pushes to main that merge a release PR, whose images
+          the release workflow is still building. 0 fails straight away.
+        type: number
+        default: 0
 
 permissions:
   contents: read
@@ -48,7 +55,8 @@ jobs:
   check:
     name: Kustomize check
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    # Room for image-wait-minutes on top of the usual few minutes.
+    timeout-minutes: ${{ inputs.image-wait-minutes > 0 && 45 || 10 }}
     permissions:
       contents: read
       # Our own images on GHCR are private.
@@ -76,6 +84,7 @@ jobs:
         env:
           ROOT: ${{ inputs.path }}
           K8S_VERSION: ${{ inputs.kubernetes-version }}
+          WAIT_MINUTES: ${{ inputs.image-wait-minutes }}
         run: |
           set -uo pipefail
           if [ ! -d "$ROOT" ]; then
@@ -139,7 +148,19 @@ jobs:
               | grep -E ':[^/]+$|@sha256:' >> "$images" || true
           done
 
+          # A release commit names images its release workflow is still
+          # building. Wait for them, unless the check has already failed.
+          wait="${WAIT_MINUTES%.*}"
+          wait="${wait:-0}"
+          if [ "$wait" -gt 30 ]; then wait=30; fi
+          if [ "$failed" -ne 0 ]; then wait=0; fi
+          deadline=$(( $(date +%s) + wait * 60 ))
           for img in $(sort -u "$images"); do
+            until docker buildx imagetools inspect "$img" > /dev/null 2>&1 \
+                || [ "$(date +%s)" -ge "$deadline" ]; do
+              echo "wait  image $img isn't there yet, trying again in 30s"
+              sleep 30
+            done
             if docker buildx imagetools inspect "$img" > /dev/null 2>&1; then
               echo "ok    image $img"
             else

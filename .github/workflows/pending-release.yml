@@ -1,0 +1,115 @@
+# Reusable workflow: tell whether a release is waiting to be published. It
+# is, when the release-please manifest names a version that has no tag yet:
+# on the push that merges a release PR, until release-please tags it.
+#
+# Lets a release workflow build that version's images before release-please
+# tags it, so a deploy that tracks release tags (Argo CD's targetRevision:
+# "*") never points at an image that hasn't been pushed:
+#
+#   jobs:
+#     pending:
+#       uses: tkightly/shared-workflows/.github/workflows/pending-release.yml@v1.10.0
+#     image:
+#       needs: pending
+#       if: needs.pending.outputs.pending == 'true'
+#       uses: tkightly/shared-workflows/.github/workflows/docker-image.yml@v1.10.0
+#       permissions:
+#         contents: read
+#         packages: write
+#       with:
+#         version: ${{ needs.pending.outputs.tag_name }}
+#     release:
+#       needs: [pending, image]
+#       if: ${{ !cancelled() && needs.pending.result == 'success' && needs.image.result != 'failure' }}
+#       uses: tkightly/shared-workflows/.github/workflows/release-please.yml@v1.10.0
+#       permissions:
+#         contents: write
+#         pull-requests: write
+name: Pending release
+
+on:
+  workflow_call:
+    inputs:
+      manifest-file:
+        description: release-please manifest, relative to the repo root.
+        type: string
+        default: .release-please-manifest.json
+      package:
+        description: The manifest's key for the package to release.
+        type: string
+        default: "."
+      tag-prefix:
+        description: >-
+          What release-please puts before the version in the tag. "v" unless
+          the config sets include-component-in-tag or include-v-in-tag.
+        type: string
+        default: v
+    outputs:
+      pending:
+        description: '"true" if the manifest''s version has no tag yet, so a release is about to be published.'
+        value: ${{ jobs.check.outputs.pending }}
+      version:
+        description: The manifest's version, e.g. 1.2.3.
+        value: ${{ jobs.check.outputs.version }}
+      tag_name:
+        description: The tag that version gets, e.g. v1.2.3.
+        value: ${{ jobs.check.outputs.tag_name }}
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Pending release
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    outputs:
+      pending: ${{ steps.check.outputs.pending }}
+      version: ${{ steps.check.outputs.version }}
+      tag_name: ${{ steps.check.outputs.tag_name }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: ${{ inputs.manifest-file }}
+          sparse-checkout-cone-mode: false
+
+      - name: Read the version and look for its tag
+        id: check
+        env:
+          MANIFEST: ${{ inputs.manifest-file }}
+          PACKAGE: ${{ inputs.package }}
+          PREFIX: ${{ inputs.tag-prefix }}
+          DEFAULT_REF: refs/heads/${{ github.event.repository.default_branch }}
+        run: |
+          set -euo pipefail
+          version="$(jq -r --arg p "$PACKAGE" '.[$p] // empty' "$MANIFEST")"
+          if [ -z "$version" ]; then
+            echo "::error file=$MANIFEST::no version for package \"$PACKAGE\""
+            exit 1
+          fi
+          tag="$PREFIX$version"
+          {
+            echo "version=$version"
+            echo "tag_name=$tag"
+          } >> "$GITHUB_OUTPUT"
+
+          # Only the default branch releases. 0.0.0 is a new repo's manifest
+          # before its first release, which never gets a tag.
+          if [ "$GITHUB_REF" != "$DEFAULT_REF" ] || [ "$version" = 0.0.0 ]; then
+            echo "pending=false" >> "$GITHUB_OUTPUT"
+            echo "Nothing to release here ($tag, $GITHUB_REF)."
+            exit 0
+          fi
+
+          # --exit-code: 2 means no such ref; anything else non-zero is a
+          # failure to reach the remote, which mustn't read as "no tag".
+          rc=0
+          git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null || rc=$?
+          case "$rc" in
+            0) pending=false; echo "$tag is already tagged." ;;
+            2) pending=true; echo "$tag isn't tagged yet: a release is pending." ;;
+            *) echo "::error::git ls-remote failed ($rc)"; exit 1 ;;
+          esac
+          echo "pending=$pending" >> "$GITHUB_OUTPUT"
