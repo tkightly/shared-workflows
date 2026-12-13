@@ -348,6 +348,13 @@ this the only check on it was `compose-config`, which doesn't look at
   inspect`. It logs in to GHCR with `GITHUB_TOKEN` for our private images,
   so the caller grants `packages: read`. Untagged images in a base, which an
   overlay tags, are skipped.
+- Skips an image of the repo owner's on ghcr.io whose tag is a version in
+  `.release-please-manifest.json` that has no git tag yet. That is a merged
+  release PR (see [Deploying release tags](#deploying-release-tags)) whose
+  images the Release workflow is still building; it tags the release only
+  once they exist, and Argo CD deploys tags, so nothing deploys without them.
+  Skipping, rather than waiting for the build, keeps the check from billing
+  runner minutes for it.
 
 It doesn't start anything, so it won't catch an image that exists but
 doesn't work.
@@ -356,17 +363,8 @@ doesn't work.
 |---|---|---|
 | `path` | `deploy` | |
 | `kubernetes-version` | `master` | |
-| `image-wait-minutes` | `0` | Wait up to this long (at most 30) for a missing image before failing |
-
-A repo that bumps `newTag` in its release PR (see
-[Deploying release tags](#deploying-release-tags)) pushes a commit to main
-that names images its release workflow is still building. Give push runs
-time for them, so main doesn't go red on every release:
-
-```yaml
-    with:
-      image-wait-minutes: ${{ github.event_name == 'push' && 30 || 0 }}
-```
+| `release-manifest` | `.release-please-manifest.json` | Versions not yet tagged are pending releases; empty skips nothing |
+| `tag-prefix` | `v` | Prefix of the release tags |
 
 ```yaml
 name: Kustomize
@@ -554,8 +552,8 @@ it. Instead:
          pull-requests: write
    ```
 
-3. `kustomize-check` waits for the images on pushes to main
-   (`image-wait-minutes`, above).
+3. `kustomize-check` skips the pending release's images rather than failing
+   on them (above); it needs no inputs for this.
 
 Main names the new images from the moment the release PR is merged, a few
 minutes before they exist, so nothing should deploy from main itself.
