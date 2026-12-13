@@ -4,6 +4,12 @@
 # Renovate image bump (or a typo) in deploy/ fails CI instead of reaching
 # Argo CD.
 #
+# One exception: an image of the repo owner's on ghcr.io whose tag is a
+# version in the release-please manifest that hasn't been tagged yet is
+# skipped, not failed. That is a merged release PR whose images the Release
+# workflow is still building; it creates the tag only once they exist, so
+# Argo CD (which deploys tags) never sees the commit without them.
+#
 # Call it from another repo, on changes to deploy/:
 #
 #   on:
@@ -36,6 +42,16 @@ on:
           is the newest schema set, for clusters newer than the published ones.
         type: string
         default: master
+      release-manifest:
+        description: >-
+          release-please manifest whose untagged versions are pending
+          releases (see above). Empty, or no such file, skips nothing.
+        type: string
+        default: .release-please-manifest.json
+      tag-prefix:
+        description: Prefix of the release tags, as in pending-release.
+        type: string
+        default: v
 
 permissions:
   contents: read
@@ -76,6 +92,9 @@ jobs:
         env:
           ROOT: ${{ inputs.path }}
           K8S_VERSION: ${{ inputs.kubernetes-version }}
+          MANIFEST: ${{ inputs.release-manifest }}
+          PREFIX: ${{ inputs.tag-prefix }}
+          OWNER: ${{ github.repository_owner }}
         run: |
           set -uo pipefail
           if [ ! -d "$ROOT" ]; then
@@ -139,7 +158,32 @@ jobs:
               | grep -E ':[^/]+$|@sha256:' >> "$images" || true
           done
 
+          # Versions in the manifest with no tag yet: a merged release PR
+          # whose images the Release workflow is still building (see top).
+          pending=()
+          if [ -n "$MANIFEST" ] && [ -f "$MANIFEST" ]; then
+            mapfile -t versions < <(jq -r '.[]' "$MANIFEST")
+            for v in "${versions[@]}"; do
+              rc=0
+              git ls-remote --exit-code --tags origin "refs/tags/$PREFIX$v" > /dev/null || rc=$?
+              case $rc in
+                0) ;;
+                2) pending+=("$v") ;;
+                *) echo "FAIL  git ls-remote for $PREFIX$v ($rc)"; failed=1 ;;
+              esac
+            done
+          fi
+          own="ghcr.io/${OWNER,,}/"
+
           for img in $(sort -u "$images"); do
+            skip=
+            for v in "${pending[@]}"; do
+              if [[ "${img,,}" == "$own"* && "$img" == *":$v" ]]; then skip=$v; fi
+            done
+            if [ -n "$skip" ]; then
+              echo "skip  image $img (release $PREFIX$skip is pending; the Release workflow builds it before tagging)"
+              continue
+            fi
             if docker buildx imagetools inspect "$img" > /dev/null 2>&1; then
               echo "ok    image $img"
             else
