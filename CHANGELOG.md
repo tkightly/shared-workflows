@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.10.0](https://github.com/tkightly/shared-workflows/compare/v1.9.0...v1.10.0) (2026-12-13)
+
+
+### Features
+
+* **kustomize-check:** skip a pending release's images instead of waiting for them ([abe2a25](https://github.com/tkightly/shared-workflows/commit/abe2a2544e81a21597e27c4418d3224b377a8b98))
+* pending-release workflow and kustomize-check image wait, for deploying release tags ([534c8f4](https://github.com/tkightly/shared-workflows/commit/534c8f4d20918365bc4d7f6dc8331f147c9b39d0))
+* pending-release workflow and kustomize-check pending-release skip, for deploying release tags ([24c4ade](https://github.com/tkightly/shared-workflows/commit/24c4adecfeb040822da81e0b6697967d5d7b1587))
+
 ## [1.9.0](https://github.com/tkightly/shared-workflows/compare/v1.8.0...v1.9.0) (2026-12-02)
 
 
