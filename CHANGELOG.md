@@ -6,9 +6,7 @@
 ### Features
 
 * **docker-image:** skip latest/sha builds on plain pushes to the default branch; release builds (version set) still run; opt back in with run-on-default-branch ([64ae471](https://github.com/tkightly/shared-workflows/commit/64ae471a03893db47e57d0b3cc9b428c44cf2a14))
-* **docker-image:** skip latest/sha builds on plain pushes to the default branch; release builds (version set) still run; opt back in with run-on-default-branch ([bb09597](https://github.com/tkightly/shared-workflows/commit/bb09597a937deb31274cf344d2d24b23adc62fa0))
 * skip check workflows (compose-config, go-test, go-lint, playwright, kustomize-check) on pushes to the default branch; opt back in with run-on-default-branch ([64ae471](https://github.com/tkightly/shared-workflows/commit/64ae471a03893db47e57d0b3cc9b428c44cf2a14))
-* skip check workflows (compose-config, go-test, go-lint, playwright, kustomize-check) on pushes to the default branch; opt back in with run-on-default-branch ([bb09597](https://github.com/tkightly/shared-workflows/commit/bb09597a937deb31274cf344d2d24b23adc62fa0))
 
 ## [1.10.0](https://github.com/tkightly/shared-workflows/compare/v1.9.0...v1.10.0) (2026-12-13)
 
