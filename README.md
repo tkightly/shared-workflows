@@ -8,9 +8,10 @@ every push there merges a PR whose run already passed, so running them again
 only spends Actions minutes (GitHub bills each job as at least a whole minute).
 They still run on PRs, on `schedule` and on `workflow_dispatch`. Pass
 `run-on-default-branch: true` to run them on those pushes too, e.g. in a repo
-that takes direct pushes to main. A skipped job costs nothing, and callers can
-keep their `push: branches: [main]` triggers: `docker-image` and the release
-workflows still need them.
+that takes direct pushes to main. `docker-image` does the same unless it's
+given a `version`, so release builds still run (see below). A skipped job costs
+nothing, and callers keep their `push: branches: [main]` triggers: the release
+workflows need them.
 
 ## compose-config
 
@@ -164,12 +165,18 @@ as edited and stops updating it.
 
 Builds a Docker image and pushes it to `ghcr.io/<owner>/<image>`, so servers
 pull a finished image instead of building it themselves. PRs only build the
-image, to check it still does. Pushes publish it, tagged:
+image, to check it still does. Other runs publish it, tagged:
 
-- `latest` from the default branch, which is what a server deploying main pulls
+- `1.2.3` and `1.2` from `v1.2.3` git tags, or from the `version` input
+- `latest` when the run is on the default branch
 - `sha-<commit>` for every build, to pin or roll back to an exact one
 - `<branch>` from other branches
-- `1.2.3` and `1.2` from `v1.2.3` git tags, or from the `version` input
+
+Plain pushes to the default branch (no `version`) skip the job. Deploys pin
+release versions, which the release workflow builds with `version`, so the
+`latest`/`sha-` images those pushes built went unused and cost several Actions
+minutes a merge. Set `run-on-default-branch: true` for a repo where something
+does pull `latest` from main.
 
 Before anything is pushed, the image is built for the first of `platforms`
 and scanned with [Trivy](https://trivy.dev) for vulnerabilities of a
@@ -198,6 +205,7 @@ The calling job needs `packages: write`.
 | `trivy-ignore-unfixed` | `true` | Don't report vulnerabilities with no fix yet |
 | `trivy-fail` | `false` | Fail the job and skip the push on findings, instead of warning |
 | `timeout-minutes` | `30` | |
+| `run-on-default-branch` | `false` | Also build and push on plain pushes to the default branch |
 
 Outputs `image` (without a tag) and `digest`.
 
@@ -578,6 +586,14 @@ Releases are semver tags (`v1.2.3`), and a tag is never moved or deleted once
 pushed, so a caller's pin always means the same code. Callers pin an exact
 version. Bump the patch for fixes, the minor for new workflows or inputs, and
 the major for anything that could start failing repos that pass today.
+
+Every release reaches every caller as a Renovate bump to the workflow pins.
+That touches every workflow file, so all of their path filters fire, and each
+caller runs its full CI. So batch changes, and leave the release PR open until
+the work in flight is done: merge it at most about once a week, before
+Renovate's Saturday-morning raising slot (see `tkightly/renovate-config`). Let
+that slot roll the release out rather than triggering Renovate early from the
+Dependency Dashboard. A fix a caller is blocked on is the exception.
 
 Releases are made by this repo's own `release-please` workflow
 (`.github/workflows/release.yml`), so commit messages follow Conventional

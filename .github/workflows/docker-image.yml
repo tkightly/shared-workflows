@@ -69,6 +69,15 @@ on:
       timeout-minutes:
         type: number
         default: 30
+      run-on-default-branch:
+        description: >-
+          Also build and push latest and sha-<commit> on pushes to the default
+          branch. Off by default: deploys pin release versions, which a
+          release run builds with `version`, so those images went unused.
+          Runs with `version` set, tag pushes, and scheduled and manual runs
+          build either way.
+        type: boolean
+        default: false
     outputs:
       image:
         description: The image's name, without a tag (ghcr.io/<owner>/<image>).
@@ -83,6 +92,8 @@ permissions:
 jobs:
   build:
     name: Docker image
+    # Skipped on plain pushes to the default branch (see run-on-default-branch).
+    if: ${{ github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) || inputs.version != '' || inputs.run-on-default-branch }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
@@ -93,8 +104,8 @@ jobs:
       image: ${{ steps.name.outputs.image }}
       digest: ${{ steps.build.outputs.digest }}
     env:
-      # PRs only check that the image builds. Everything else (pushes to
-      # branches, tags, manual and scheduled runs) publishes it.
+      # PRs only check that the image builds. Everything else that gets this
+      # far (release runs, tags, manual and scheduled runs) publishes it.
       PUSH: ${{ github.event_name != 'pull_request' }}
     steps:
       - uses: actions/checkout@v7
