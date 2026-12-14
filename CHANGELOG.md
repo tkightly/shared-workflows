@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.1](https://github.com/tkightly/shared-workflows/compare/v1.12.0...v1.12.1) (2026-12-14)
+
+
+### Bug Fixes
+
+* install gcc and gh when the runner lacks them ([bc1b7e4](https://github.com/tkightly/shared-workflows/commit/bc1b7e4ad9b1703da1c79308ad7fbe32102864f7))
+* install gcc and gh when the runner lacks them ([7030efa](https://github.com/tkightly/shared-workflows/commit/7030efa25e35ed4542098b1e3aa4bc5c2fdb69f6))
+
 ## [1.12.0](https://github.com/tkightly/shared-workflows/compare/v1.11.0...v1.12.0) (2026-12-14)
 
 
