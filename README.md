@@ -12,6 +12,13 @@ that takes direct pushes to main. A skipped job costs nothing, and callers can
 keep their `push: branches: [main]` triggers: `docker-image` and the release
 workflows still need them.
 
+Every workflow takes a `runner` input (default `ubuntu-latest`), the label
+that all of its jobs run on. The private app repos pass their own self-hosted
+runner scale set on k8s-ci (`runner: ci-<repo>`), so their CI doesn't use
+hosted Actions minutes. Each repo has its own scale set, because runners on a
+personal account belong to one repo. Public repos should keep the default: a
+self-hosted runner there would run code from anyone's pull request.
+
 ## compose-config
 
 Runs `docker compose config` on every tracked Compose file, so a PR that breaks

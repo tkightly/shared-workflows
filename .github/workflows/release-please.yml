@@ -18,6 +18,14 @@ name: Release
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner label for every job in this workflow. Defaults to GitHub's
+          hosted runner; the private app repos pass their own self-hosted
+          scale set on k8s-ci, e.g. ci-<repo>.
+        type: string
+        required: false
+        default: ubuntu-latest
       config-file:
         description: release-please config, relative to the repo root.
         type: string
@@ -40,7 +48,7 @@ on:
 jobs:
   release-please:
     name: release-please
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     permissions:
       contents: write
