@@ -93,18 +93,23 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
 
-      - name: Install the GitHub CLI
-        # GitHub's runners have gh; the self-hosted ARC runner image (k8s-ci)
-        # doesn't. Pinned, from the release tarball (no apt repo to add).
+      - name: Install the GitHub CLI and yq
+        # GitHub's runners have both; the self-hosted ARC runner image (k8s-ci)
+        # has neither. Pinned, from the release downloads (no apt repo to add).
         env:
           GH_VERSION: 2.107.0
+          YQ_VERSION: 4.55.1
         run: |
+          mkdir -p "$RUNNER_TEMP/bin"
           if ! command -v gh >/dev/null; then
-            mkdir -p "$RUNNER_TEMP/bin"
             curl -fsSL "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz" \
               | tar -xz -C "$RUNNER_TEMP/bin" --strip-components=2 "gh_${GH_VERSION}_linux_amd64/bin/gh"
-            echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
           fi
+          if ! command -v yq >/dev/null; then
+            curl -fsSL -o "$RUNNER_TEMP/bin/yq" "https://github.com/mikefarah/yq/releases/download/v${YQ_VERSION}/yq_linux_amd64"
+            chmod +x "$RUNNER_TEMP/bin/yq"
+          fi
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
       - name: Work out images and tag
         id: what
