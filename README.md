@@ -2,6 +2,16 @@
 
 Reusable GitHub Actions workflows for my repos.
 
+The check workflows (`compose-config`, `go-test`, `go-lint`, `playwright` and
+`kustomize-check`) skip their jobs on pushes to the default branch. Nearly
+every push there merges a PR whose run already passed, so running them again
+only spends Actions minutes (GitHub bills each job as at least a whole minute).
+They still run on PRs, on `schedule` and on `workflow_dispatch`. Pass
+`run-on-default-branch: true` to run them on those pushes too, e.g. in a repo
+that takes direct pushes to main. A skipped job costs nothing, and callers can
+keep their `push: branches: [main]` triggers: `docker-image` and the release
+workflows still need them.
+
 ## compose-config
 
 Runs `docker compose config` on every tracked Compose file, so a PR that breaks
@@ -48,6 +58,7 @@ read from `go.mod`, and modules and the build cache are cached.
 | `race` | `true` | Run with the race detector |
 | `test-flags` | `""` | Extra `go test` flags, e.g. `-short` or `-tags=integration` |
 | `timeout-minutes` | `15` | |
+| `run-on-default-branch` | `false` | Also run on pushes to the default branch |
 
 ```yaml
 jobs:
@@ -73,6 +84,7 @@ patched release.
 | `golangci-lint-version` | `v2.15.0` | |
 | `govulncheck-version` | `v1.9.0` | |
 | `timeout-minutes` | `15` | |
+| `run-on-default-branch` | `false` | Also run on pushes to the default branch |
 
 ```yaml
 jobs:
@@ -103,10 +115,10 @@ as image diffs in the PR. That push can't run workflows itself (GitHub creates
 a run for it that waits for approval and never starts; ignore it), so the job
 then re-runs the suite against the snapshots it just committed, which catches
 flaky screenshots, and reports the result as a `Playwright snapshots` commit
-status on the new commit, which shows on the PR. Everything else (pushes to
-main, scheduled runs, fork PRs) compares against the committed snapshots and
-fails on a difference. On failure the HTML report and test results are
-uploaded.
+status on the new commit, which shows on the PR. Everything else (scheduled
+runs, fork PRs, and pushes to main with `run-on-default-branch`) compares
+against the committed snapshots and fails on a difference. On failure the HTML
+report and test results are uploaded.
 
 The calling job needs `contents: write` and `statuses: write`. Don't put
 `concurrency` on the calling job; keep it at the caller's workflow level.
@@ -121,6 +133,7 @@ The calling job needs `contents: write` and `statuses: write`. Don't put
 | `go-version-file` | `""` | Set up Go first, for suites whose web servers run Go |
 | `setup` | `""` | Shell run from the repo root before the tests; export variables via `$GITHUB_ENV` |
 | `timeout-minutes` | `30` | |
+| `run-on-default-branch` | `false` | Also run on pushes to the default branch |
 
 ```yaml
 on:
@@ -365,6 +378,7 @@ doesn't work.
 | `kubernetes-version` | `master` | |
 | `release-manifest` | `.release-please-manifest.json` | Versions not yet tagged are pending releases; empty skips nothing |
 | `tag-prefix` | `v` | Prefix of the release tags |
+| `run-on-default-branch` | `false` | Also run on pushes to the default branch |
 
 ```yaml
 name: Kustomize

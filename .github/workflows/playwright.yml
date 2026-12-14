@@ -18,6 +18,14 @@ name: Playwright
 on:
   workflow_call:
     inputs:
+      run-on-default-branch:
+        description: >-
+          Also run on pushes to the default branch. Off by default: nearly
+          every push there merges a PR whose run already passed, so running
+          again only spends Actions minutes. Scheduled and manual runs still
+          run either way.
+        type: boolean
+        default: false
       working-directory:
         description: Directory holding package.json, package-lock.json and the Playwright config.
         type: string
@@ -71,7 +79,7 @@ jobs:
     # than pinning it anywhere that nothing keeps in step. Skipped when the
     # caller pins the image itself.
     name: Playwright image
-    if: inputs.image == ''
+    if: ${{ inputs.image == '' && (github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) || inputs.run-on-default-branch) }}
     runs-on: ubuntu-latest
     outputs:
       image: ${{ steps.version.outputs.image }}
@@ -98,7 +106,9 @@ jobs:
     name: Playwright
     needs: image
     # Runs after the image job, or without it when the caller pins the image.
-    if: ${{ !cancelled() && (needs.image.result == 'success' || needs.image.result == 'skipped') }}
+    # Skipped on pushes to the default branch unless run-on-default-branch
+    # (see the input).
+    if: ${{ !cancelled() && (needs.image.result == 'success' || needs.image.result == 'skipped') && (github.event_name != 'push' || github.ref != format('refs/heads/{0}', github.event.repository.default_branch) || inputs.run-on-default-branch) }}
     runs-on: ubuntu-latest
     timeout-minutes: ${{ inputs.timeout-minutes }}
     # Playwright's own image already has the browsers and their system
