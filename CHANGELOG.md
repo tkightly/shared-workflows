@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.0](https://github.com/tkightly/shared-workflows/compare/v1.11.0...v1.12.0) (2026-12-14)
+
+
+### Features
+
+* add runner input to choose the runner label ([8cb728d](https://github.com/tkightly/shared-workflows/commit/8cb728db6b2e3b04670541b2f382273078a2ba9a))
+* add runner input to choose the runner label ([eb30a53](https://github.com/tkightly/shared-workflows/commit/eb30a534e5bfc462c8695709a348a997d7f409c2))
+
 ## [1.11.0](https://github.com/tkightly/shared-workflows/compare/v1.10.0...v1.11.0) (2026-12-14)
 
 
