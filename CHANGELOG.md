@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.12.2](https://github.com/tkightly/shared-workflows/compare/v1.12.1...v1.12.2) (2026-12-14)
+
+
+### Bug Fixes
+
+* install yq when the runner lacks it ([8b33163](https://github.com/tkightly/shared-workflows/commit/8b3316341d36dcb11157347677490b75f620cc8f))
+
 ## [1.12.1](https://github.com/tkightly/shared-workflows/compare/v1.12.0...v1.12.1) (2026-12-14)
 
 
