@@ -27,6 +27,14 @@ name: Deploy tag
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner label for every job in this workflow. Defaults to GitHub's
+          hosted runner; the private app repos pass their own self-hosted
+          scale set on k8s-ci, e.g. ci-<repo>.
+        type: string
+        required: false
+        default: ubuntu-latest
       images:
         description: >-
           The images[].name entries to update, one per line; all get the same
@@ -59,7 +67,7 @@ permissions:
 jobs:
   bump:
     name: Deploy tag
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 10
     # Only the default branch deploys. PRs and other branches skip this job.
     if: >-

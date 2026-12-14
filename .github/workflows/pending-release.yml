@@ -30,6 +30,14 @@ name: Pending release
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner label for every job in this workflow. Defaults to GitHub's
+          hosted runner; the private app repos pass their own self-hosted
+          scale set on k8s-ci, e.g. ci-<repo>.
+        type: string
+        required: false
+        default: ubuntu-latest
       manifest-file:
         description: release-please manifest, relative to the repo root.
         type: string
@@ -61,7 +69,7 @@ permissions:
 jobs:
   check:
     name: Pending release
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: 5
     permissions:
       contents: read

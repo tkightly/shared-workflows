@@ -17,6 +17,14 @@ name: Docker image
 on:
   workflow_call:
     inputs:
+      runner:
+        description: >-
+          Runner label for every job in this workflow. Defaults to GitHub's
+          hosted runner; the private app repos pass their own self-hosted
+          scale set on k8s-ci, e.g. ci-<repo>.
+        type: string
+        required: false
+        default: ubuntu-latest
       image:
         description: >-
           Image name under ghcr.io/<owner>/. Defaults to the repo's name; set it
@@ -83,7 +91,7 @@ permissions:
 jobs:
   build:
     name: Docker image
-    runs-on: ubuntu-latest
+    runs-on: ${{ inputs.runner }}
     timeout-minutes: ${{ inputs.timeout-minutes }}
     permissions:
       contents: read
