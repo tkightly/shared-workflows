@@ -1,5 +1,13 @@
 # Changelog
 
+## [1.12.3](https://github.com/tkightly/shared-workflows/compare/v1.12.2...v1.12.3) (2026-12-15)
+
+
+### Bug Fixes
+
+* install the Docker Compose plugin when the runner lacks it ([8704654](https://github.com/tkightly/shared-workflows/commit/87046548e25108238f2923f45be97525f16f134e))
+* install the Docker Compose plugin when the runner lacks it ([75d954c](https://github.com/tkightly/shared-workflows/commit/75d954cb08b51c509c2fbf058effbcf283d4eae6))
+
 ## [1.12.2](https://github.com/tkightly/shared-workflows/compare/v1.12.1...v1.12.2) (2026-12-14)
 
 
