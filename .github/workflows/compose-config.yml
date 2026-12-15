@@ -39,6 +39,20 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Install the Docker Compose plugin
+        # GitHub's runners have it; the self-hosted ARC runner image (k8s-ci)
+        # has only buildx. Pinned, installed as a user CLI plugin.
+        env:
+          COMPOSE_VERSION: 5.8.1
+        run: |
+          if ! docker compose version >/dev/null 2>&1; then
+            dir="${DOCKER_CONFIG:-$HOME/.docker}/cli-plugins"
+            mkdir -p "$dir"
+            curl -fsSL -o "$dir/docker-compose" "https://github.com/docker/compose/releases/download/v${COMPOSE_VERSION}/docker-compose-linux-x86_64"
+            chmod +x "$dir/docker-compose"
+          fi
+          docker compose version
+
       - name: Validate Compose files
         shell: bash
         run: |
