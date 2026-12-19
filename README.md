@@ -579,6 +579,55 @@ it. Instead:
 Main names the new images from the moment the release PR is merged, a few
 minutes before they exist, so nothing should deploy from main itself.
 
+## gate
+
+One check that passes only when every other check on a PR has passed, for a
+repo's ruleset to require. GitHub's auto-merge (which Renovate turns on for
+minor and patch bumps) waits only for required checks, and a required check
+that never reports blocks the PR forever. Most repos' workflows are
+path-filtered, so no fixed list of them can be required; the gate runs on
+every PR and stands in for all of them.
+
+- Waits `grace-seconds` for the other workflows the PR started to create
+  their check runs, then looks every `poll-seconds` until every other check
+  run and commit status on the head commit has finished, and nothing new has
+  appeared since the previous look.
+- Fails if any of them failed (anything but success, skipped or neutral, or a
+  status that isn't success), naming them.
+- Fails if no other check ran at all (Renovate's `renovate/*` statuses don't
+  count), so a PR that nothing tested is never auto-merged.
+- Re-running a failed check doesn't re-run the gate: re-run the gate too once
+  the check passes.
+- It holds a runner while it waits, so private app repos should pass their
+  self-hosted `runner`.
+
+In the repo's ruleset, require the check `gate / Gate` (source: GitHub
+Actions), and turn on Settings → General → "Allow auto-merge".
+
+| Input | Default | |
+|---|---|---|
+| `timeout-minutes` | `60` | Longer than the slowest other check |
+| `grace-seconds` | `30` | Wait before the first look |
+| `poll-seconds` | `20` | |
+| `ignore` | | Other check or status names to leave out, one per line |
+
+```yaml
+name: Gate
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  gate:
+    uses: tkightly/shared-workflows/.github/workflows/gate.yml@v1.13.0
+    permissions:
+      checks: read
+      statuses: read
+```
+
 ## Versions
 
 Releases are semver tags (`v1.2.3`), and a tag is never moved or deleted once
