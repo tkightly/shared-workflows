@@ -110,7 +110,7 @@ jobs:
             core.info(`Head commit ${ref}; first look in ${grace / 1000}s.`);
             await sleep(grace);
 
-            let last = '';
+            let last = null;
             let stable = 0;
             for (;;) {
               const { runs, statuses } = await look();
