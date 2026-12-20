@@ -1,0 +1,150 @@
+# Reusable workflow: one check that passes only when every other check on a
+# PR has passed, for a ruleset to require.
+#
+# GitHub's auto-merge waits only for required checks, and a required check
+# that never reports blocks the PR forever. Most repos' workflows are
+# path-filtered (deploy/**, web/**, api/**), so no fixed list of them can be
+# required. The gate runs on every PR instead: it waits until all the other
+# check runs and commit statuses on the PR's head commit have finished, then
+# fails if any of them failed. Require only the gate in the repo's ruleset.
+#
+# It also fails when no other check ran at all, so a PR that nothing tested
+# (Renovate's own renovate/* statuses don't count) is never auto-merged.
+#
+# Call it from another repo on every PR, with no path filter:
+#
+#   on:
+#     pull_request:
+#
+#   jobs:
+#     gate:
+#       uses: tkightly/shared-workflows/.github/workflows/gate.yml@v1.13.0
+#       permissions:
+#         checks: read
+#         statuses: read
+#
+# The check is then named "gate / Gate".
+name: Gate
+
+on:
+  workflow_call:
+    inputs:
+      runner:
+        description: >-
+          Runner label for every job in this workflow. Defaults to GitHub's
+          hosted runner; the private app repos pass their own self-hosted
+          scale set on k8s-ci, e.g. ci-<repo>.
+        type: string
+        required: false
+        default: ubuntu-latest
+      timeout-minutes:
+        description: >-
+          How long to wait for the other checks, in minutes. Longer than the
+          slowest of them (e.g. Playwright).
+        type: number
+        default: 60
+      grace-seconds:
+        description: >-
+          How long to wait before the first look, so the other workflows the
+          same event started have created their check runs.
+        type: number
+        default: 30
+      poll-seconds:
+        description: How often to look again while checks are still running.
+        type: number
+        default: 20
+      ignore:
+        description: >-
+          Names of other checks or statuses to leave out, one per line, e.g. an
+          informational check that's allowed to fail.
+        type: string
+        default: ""
+
+permissions:
+  checks: read
+  statuses: read
+
+jobs:
+  gate:
+    name: Gate
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: ${{ inputs.timeout-minutes }}
+    # A new push supersedes the run for the old head commit.
+    concurrency:
+      group: gate-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
+    permissions:
+      checks: read
+      statuses: read
+    steps:
+      - name: Wait for the other checks
+        uses: actions/github-script@v9
+        env:
+          GRACE: ${{ inputs.grace-seconds }}
+          POLL: ${{ inputs.poll-seconds }}
+          IGNORE: ${{ inputs.ignore }}
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const ref = context.payload.pull_request?.head?.sha ?? context.sha;
+            const grace = Number(process.env.GRACE) * 1000;
+            const poll = Number(process.env.POLL) * 1000;
+            const ignore = new Set(process.env.IGNORE.split('\n').map(s => s.trim()).filter(Boolean));
+            const sleep = ms => new Promise(r => setTimeout(r, ms));
+            // This job's own check run (e.g. "gate / Gate"), and any other gate.
+            const isGate = name => name === 'Gate' || name.endsWith(' / Gate');
+            const passing = ['success', 'skipped', 'neutral'];
+
+            async function look() {
+              const runs = (await github.paginate(github.rest.checks.listForRef,
+                { owner, repo, ref, filter: 'latest', per_page: 100 }))
+                .filter(r => !isGate(r.name) && !ignore.has(r.name));
+              // Latest status per context. Zero statuses reads as "pending"
+              // in the combined state, so look at the statuses themselves.
+              const statuses = (await github.rest.repos.getCombinedStatusForRef(
+                { owner, repo, ref, per_page: 100 })).data.statuses
+                .filter(s => !ignore.has(s.context));
+              return { runs, statuses };
+            }
+
+            core.info(`Head commit ${ref}; first look in ${grace / 1000}s.`);
+            await sleep(grace);
+
+            let last = null;
+            let stable = 0;
+            for (;;) {
+              const { runs, statuses } = await look();
+              const waiting = [
+                ...runs.filter(r => r.status !== 'completed').map(r => r.name),
+                ...statuses.filter(s => s.state === 'pending').map(s => s.context),
+              ];
+              // The set of checks, to notice one that appeared late.
+              const key = [...runs.map(r => `${r.id}:${r.status}`), ...statuses.map(s => `${s.context}:${s.state}`)].sort().join(',');
+              if (waiting.length) {
+                core.info(`Waiting for: ${waiting.join(', ')}`);
+                stable = 0;
+              } else if (key === last) {
+                stable++;
+              } else {
+                stable = 0;
+              }
+              last = key;
+              // Two looks in a row with everything finished and nothing new.
+              if (!waiting.length && stable >= 1) {
+                const failed = [
+                  ...runs.filter(r => !passing.includes(r.conclusion)).map(r => `${r.name} (${r.conclusion})`),
+                  ...statuses.filter(s => s.state !== 'success').map(s => `${s.context} (${s.state})`),
+                ];
+                const ran = [
+                  ...runs.filter(r => r.conclusion !== 'skipped').map(r => r.name),
+                  ...statuses.filter(s => !s.context.startsWith('renovate/')).map(s => s.context),
+                ];
+                for (const r of runs) core.info(`${r.conclusion.padEnd(9)} ${r.name}`);
+                for (const s of statuses) core.info(`${s.state.padEnd(9)} ${s.context}`);
+                if (failed.length) core.setFailed(`Failed: ${failed.join(', ')}`);
+                else if (!ran.length) core.setFailed('No other check ran on this commit, so nothing has tested it.');
+                else core.info(`All ${ran.length} checks passed.`);
+                return;
+              }
+              await sleep(poll);
+            }
