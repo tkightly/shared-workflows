@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.13.0](https://github.com/tkightly/shared-workflows/compare/v1.12.3...v1.13.0) (2026-12-20)
+
+
+### Features
+
+* add a gate workflow for rulesets to require ([3f845bd](https://github.com/tkightly/shared-workflows/commit/3f845bdaffce0b316afa1a4a7db3cd7fea613e2d))
+* add a gate workflow for rulesets to require ([90fd918](https://github.com/tkightly/shared-workflows/commit/90fd918ae1f6f0547c7707637d85db1aa04005d8))
+
+
+### Bug Fixes
+
+* look twice before deciding, even when there are no other checks ([39fd0e5](https://github.com/tkightly/shared-workflows/commit/39fd0e5dafb83176a0c8d3d9f04a7d4aeb5cdca4))
+
 ## [1.12.3](https://github.com/tkightly/shared-workflows/compare/v1.12.2...v1.12.3) (2026-12-15)
 
 
