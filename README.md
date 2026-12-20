@@ -598,8 +598,9 @@ every PR and stands in for all of them.
   count), so a PR that nothing tested is never auto-merged.
 - Re-running a failed check doesn't re-run the gate: re-run the gate too once
   the check passes.
-- It holds a runner while it waits, so private app repos should pass their
-  self-hosted `runner`.
+- It holds a runner while it waits, so keep it on GitHub's hosted runner (the
+  default) even in repos whose CI is self-hosted: on a self-hosted scale set
+  it takes a slot from the checks it's waiting for, and they queue behind it.
 
 In the repo's ruleset, require the check `gate / Gate` (source: GitHub
 Actions), and turn on Settings → General → "Allow auto-merge".
